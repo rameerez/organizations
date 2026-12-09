@@ -9,6 +9,14 @@ module Organizations
     before_action :authorize_manage_settings!, only: [:edit, :update]
     before_action :authorize_delete_organization!, only: [:destroy]
 
+    # A host can refuse a deletion: a before_destroy that adds an error and
+    # throws :abort (an active subscription, say), or a `dependent:
+    # :restrict_with_error` association. Answer that like a refused form, not
+    # with an error page. A host overrides the answer by redefining
+    # respond_organization_not_destroyed, or with its own rescue_from (a later
+    # one wins).
+    rescue_from ActiveRecord::RecordNotDestroyed, with: :respond_organization_not_destroyed
+
     # GET /organizations
     # List all organizations the user belongs to
     def index
@@ -90,6 +98,8 @@ module Organizations
 
     # DELETE /organizations/:id
     # Delete organization (owner only)
+    # A refused destroy (destroy returns false) raises RecordNotDestroyed,
+    # answered by respond_organization_not_destroyed.
     def destroy
       @organization.destroy!
 
@@ -103,6 +113,21 @@ module Organizations
     end
 
     private
+
+    # Nothing changed: the destroy rolled back, and the current organization
+    # stays in the session. The reason is the refusing record's errors (the
+    # organization, or a dependent record whose destroy refused), or the
+    # gem's generic message when the refusal gave none.
+    def respond_organization_not_destroyed(error)
+      message = [error.record, @organization].compact.uniq
+                                             .flat_map { |record| record.errors.full_messages }.uniq.to_sentence
+      message = Organizations.t(:"errors.organization_not_destroyed", organization: @organization) if message.blank?
+
+      respond_to do |format|
+        format.html { redirect_back fallback_location: organization_path(@organization), alert: message }
+        format.json { render json: { error: message }, status: 422 }
+      end
+    end
 
     def set_organization
       @organization = current_user.organizations.find(params[:id])

@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Fixed
+
+- **A refused organization deletion answered with a 500.** The engine's destroy action called `destroy!` with no rescue, so a host that refuses the deletion (a `before_destroy` that adds an error and throws `:abort`, for example while the organization still has a subscription, or a `dependent: :restrict_with_error` association) showed the owner an error page instead of the reason. The action now answers like a refused form: HTML goes back with the error messages as an alert, JSON gets a 422 with `{ "error": message }`, nothing changes and the current organization stays in the session. A refusal without a message gets the new `organizations.errors.organization_not_destroyed` text. A host can redefine `respond_organization_not_destroyed(error)` or add its own `rescue_from ActiveRecord::RecordNotDestroyed`. The README's new "Refusing to delete an organization" section shows the pattern and the cascade order for a host's own associations.
+
 ## [0.9.1] - 2026-11-09
 
 ### Fixed
