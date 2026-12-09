@@ -1652,6 +1652,27 @@ plan.organizations_to_destroy  # => []
 - Whatever creates the retained records must lock the organization row (`organization.lock!` in the same transaction), or insert them with a foreign key to the organization that restricts deletion. Then a concurrent destroy waits for the record and sees it, or the database refuses the delete.
 - An organization that blocks (shared, or with other members) stays a blocker. Under `:prevent` nothing is listed as retained, because nothing would be deleted.
 
+### Refusing to delete an organization
+
+Your app can refuse to delete an organization, for example while it still has a subscription. Add an error and abort:
+
+```ruby
+# app/models/concerns/organization_extensions.rb
+before_destroy :refuse_while_subscribed, prepend: true
+
+def refuse_while_subscribed
+  return unless subscribed?
+
+  errors.add(:base, "Cancel the subscription in Billing first.")
+  throw :abort
+end
+```
+
+- The engine's destroy action answers a refusal like a refused form: HTML goes back with the messages as an alert, JSON gets a 422 with `{ "error": message }`. Nothing changes, and the current organization stays in the session. The same answer covers a `dependent: :restrict_with_error` association and a dependent record whose own destroy refuses. A refusal without a message gets "Acme could not be deleted." (the `organizations.errors.organization_not_destroyed` key).
+- `prepend: true` refuses before any cascade runs. Without it the cascades run first and the refusal rolls them back.
+- To answer differently, redefine `respond_organization_not_destroyed(error)` in `Organizations::OrganizationsController`, or add your own `rescue_from ActiveRecord::RecordNotDestroyed` to it (a later `rescue_from` wins).
+- Your own associations cascade in the order you declare them, after the gem's (memberships, invitations, domains, join requests, join codes, allowlist entries). Declare a record before the records it points at, or the database refuses the delete. A `users.organization_id` pointer kept from before memberships (see the migration guide) needs `dependent: :nullify`, or its foreign key refuses the delete.
+
 ## User Onboarding Patterns
 
 The `always_create_personal_organization_for_each_user` setting controls how new users get their first organization. This is one of the most important decisions when integrating the gem.
